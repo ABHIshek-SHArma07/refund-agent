@@ -1,4 +1,6 @@
 -- refund_agent schema (dev only: rebuild from scratch)
+DROP TABLE IF EXISTS checkpoints CASCADE;
+DROP TABLE IF EXISTS steps CASCADE;    
 DROP TABLE IF EXISTS runs CASCADE;
 CREATE TABLE runs (
     id               BIGSERIAL PRIMARY KEY,
@@ -9,4 +11,27 @@ CREATE TABLE runs (
     lease_expires_at TIMESTAMPTZ,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+
+CREATE TABLE steps (
+    id         BIGSERIAL PRIMARY KEY,
+    run_id     BIGINT NOT NULL REFERENCES runs(id) ON DELETE RESTRICT,
+    -- RESTRICT: a run with recorded steps cannot be deleted; history is audit data.
+    idx        INTEGER NOT NULL,
+    kind       TEXT NOT NULL,
+    input      JSONB,
+    output     JSONB,
+    status     TEXT NOT NULL CHECK (status IN ('running','done','failed')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, idx)
+);
+CREATE TABLE checkpoints (
+    id         BIGSERIAL PRIMARY KEY,
+    run_id     BIGINT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    idx        INTEGER NOT NULL,
+    state      JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id, idx)
 );
