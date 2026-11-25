@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refund_agent — the six tables</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #1b1f23; line-height: 1.45; font-size: 10.5pt; margin: 0;
+  }
+  h1 { font-size: 19pt; margin: 0 0 2mm; letter-spacing: -0.2px; }
+  .sub { color: #5b6670; font-size: 10pt; margin: 0 0 6mm; }
+  .intro {
+    background: #f4f6f8; border-left: 3px solid #2f6f9f;
+    padding: 3mm 4mm; margin: 0 0 7mm; font-size: 10pt;
+  }
+  .card {
+    border: 1px solid #d8dee4; border-radius: 4px;
+    padding: 3.5mm 4mm; margin: 0 0 4mm; page-break-inside: avoid;
+  }
+  .head { display: flex; align-items: baseline; gap: 3mm; margin-bottom: 1.5mm; }
+  .name { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12pt; font-weight: 600; color: #143d59; }
+  .tag { font-size: 8pt; text-transform: uppercase; letter-spacing: 0.6px; color: #6c7781; }
+  .what { font-size: 10pt; margin: 0 0 1.5mm; }
+  .why { font-size: 10pt; margin: 0; color: #24292f; }
+  .why b { font-weight: 600; }
+  .cols {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 8.5pt; color: #5b6670; margin-top: 2mm;
+  }
+  footer { margin-top: 6mm; border-top: 1px solid #d8dee4; padding-top: 2mm; font-size: 8.5pt; color: #6c7781; }
+</style>
+</head>
+<body>
+
+<h1>Six tables, and why each one exists</h1>
+<p class="sub">refund_agent — a durable runtime for an AI refund agent</p>
+
+<div class="intro">
+  The database is not just storage here — it is the <b>safety mechanism</b>. Each table exists to stop
+  one specific failure: a double refund, a lost checkpoint, a crashed worker, an unapproved payment,
+  or a decision nobody can prove.
+</div>
+
+<div class="card">
+  <div class="head"><span class="name">runs</span><span class="tag">one row per case</span></div>
+  <p class="what">The case being worked on, its status, and which worker currently owns it.</p>
+  <p class="why"><b>Why:</b> one row per case means a retry cannot start the same case twice.
+  The lease columns let a crashed worker's case be picked up again by someone else.</p>
+  <div class="cols">id, case_id (unique), status, lease_owner, lease_expires_at, created_at, updated_at</div>
+</div>
+
+<div class="card">
+  <div class="head"><span class="name">steps</span><span class="tag">one row per step</span></div>
+  <p class="what">Every step the agent took: what it received, what it returned, and whether it finished.</p>
+  <p class="why"><b>Why:</b> a crashed run resumes after the last finished step instead of repeating work.
+  The pair (run, step number) can exist only once, so a retry cannot record the same step twice.</p>
+  <div class="cols">id, run_id, idx, kind, input (jsonb), output (jsonb), status, created_at, updated_at</div>
+</div>
+
+<div class="card">
+  <div class="head"><span class="name">checkpoints</span><span class="tag">one row per saved state</span></div>
+  <p class="what">The small snapshot of state taken after a step completes.</p>
+  <p class="why"><b>Why:</b> loading the newest checkpoint tells the runner exactly where to continue.
+  Without it, resuming means starting the whole case over — and doing the refund again.</p>
+  <div class="cols">id, run_id, idx, state (jsonb), created_at</div>
+</div>
+
+<div class="card">
+  <div class="head"><span class="name">idempotency</span><span class="tag">one row per money action</span></div>
+  <p class="what">A claim, recorded before the payment provider is called, that this refund is being attempted.</p>
+  <p class="why"><b>Why:</b> the key is based on the case, so a retried run collides with the first attempt
+  instead of calling the provider twice. This unique key is what prevents a double refund.</p>
+  <div class="cols">id, key (unique), run_id, amount_cents, status, provider_refund_id, attempts, created_at, updated_at</div>
+</div>
+
+<div class="card">
+  <div class="head"><span class="name">approvals</span><span class="tag">the human gate</span></div>
+  <p class="what">Refunds above the threshold wait here for a person to approve or reject them.</p>
+  <p class="why"><b>Why:</b> it records who approved, when, and why — so a resumed run can tell "approved"
+  from "still waiting". Without it, a crash during the wait could refund money nobody permitted.</p>
+  <div class="cols">id, run_id, amount_cents, status, decided_by, decided_at, note, created_at</div>
+</div>
+
+<div class="card">
+  <div class="head"><span class="name">events</span><span class="tag">append-only log</span></div>
+  <p class="what">Facts about the world: payment captured, order delivered, refund issued.</p>
+  <p class="why"><b>Why:</b> it gives evidence that a decision can be checked against — was the order really
+  delivered before the refund? Rows are never edited: a change is recorded as a new event.</p>
+  <div class="cols">id, run_id, type, payload (jsonb), created_at</div>
+</div>
+
+<footer>
+  Structure source: <b>db/schema.sql</b> · Money is stored as integer cents · Refunds ≤ $50.00 run automatically,
+  above that a human must approve.
+</footer>
+
+</body>
+</html>
