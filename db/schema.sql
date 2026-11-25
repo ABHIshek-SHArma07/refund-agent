@@ -1,4 +1,7 @@
+
 -- refund_agent schema (dev only: rebuild from scratch)
+DROP TABLE IF EXISTS events CASCADE;
+DROP TABLE IF EXISTS approvals CASCADE;
 DROP TABLE IF EXISTS idempotency CASCADE;
 DROP TABLE IF EXISTS checkpoints CASCADE;
 DROP TABLE IF EXISTS steps CASCADE;    
@@ -49,5 +52,24 @@ CREATE TABLE idempotency (
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE events (
+    id         BIGSERIAL PRIMARY KEY,
+    run_id     BIGINT REFERENCES runs(id) ON DELETE SET NULL,
+    type       TEXT NOT NULL,
+    payload    JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE approvals (
+    id           BIGSERIAL PRIMARY KEY,
+    run_id       BIGINT NOT NULL REFERENCES runs(id) ON DELETE RESTRICT,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    status       TEXT NOT NULL CHECK (status IN ('pending','approved','rejected')),
+    decided_by   TEXT,
+    decided_at   TIMESTAMPTZ,
+    note         TEXT,
+    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (run_id)
+);
 
 

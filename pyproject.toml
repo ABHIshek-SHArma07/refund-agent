@@ -1,7 +1,7 @@
 [project]
 name = "refund-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "A durable AI refund agent: crash-safe, idempotent, human-approved."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
