@@ -1,4 +1,5 @@
 -- refund_agent schema (dev only: rebuild from scratch)
+DROP TABLE IF EXISTS idempotency CASCADE;
 DROP TABLE IF EXISTS checkpoints CASCADE;
 DROP TABLE IF EXISTS steps CASCADE;    
 DROP TABLE IF EXISTS runs CASCADE;
@@ -11,7 +12,7 @@ CREATE TABLE runs (
     lease_expires_at TIMESTAMPTZ,
     created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+); 
 
 
 CREATE TABLE steps (
@@ -35,3 +36,16 @@ CREATE TABLE checkpoints (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (run_id, idx)
 );
+CREATE TABLE idempotency (
+    id                 BIGSERIAL PRIMARY KEY,
+    key                TEXT NOT NULL UNIQUE,
+    run_id             BIGINT NOT NULL REFERENCES runs(id) ON DELETE RESTRICT,
+    amount_cents       INTEGER NOT NULL CHECK (amount_cents > 0),
+    status             TEXT NOT NULL
+                       CHECK (status IN ('claimed','succeeded','failed','unknown')),
+    provider_refund_id TEXT,
+    attempts           INTEGER NOT NULL DEFAULT 1,
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
