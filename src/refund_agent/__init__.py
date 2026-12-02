@@ -1,2 +1,5 @@
-def main() -> None:
-    print("Hello from refund-agent!")
+"""refund_agent: a durable AI refund agent."""
+
+from .cli import main
+
+__all__ = ["main"]

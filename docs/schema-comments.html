@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>refund_agent — schema comments</title>
+<style>
+  @page { size: A4; margin: 14mm 13mm; }
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #1b1f23; font-size: 10pt; line-height: 1.4; margin: 0; }
+  h1 { font-size: 17pt; margin: 0 0 1.5mm; letter-spacing: -0.2px; }
+  .sub { color: #5b6670; font-size: 9pt; margin: 0 0 5mm; }
+  .intro { background: #f4f6f8; border-left: 3px solid #2f6f9f; padding: 2.5mm 3.5mm; margin: 0 0 5mm; font-size: 9pt; }
+  .block { margin: 0 0 4mm; page-break-inside: avoid; }
+  .head { display: flex; align-items: baseline; gap: 2.5mm; margin-bottom: 1mm; }
+  .name { font-family: Consolas, "Cascadia Mono", monospace; font-size: 11.5pt; font-weight: 600; color: #143d59; }
+  .tag { font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.6px; color: #6c7781; }
+  pre {
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 8.4pt; line-height: 1.45; margin: 0;
+    background: #f7f9fa; border: 1px solid #dde3e8; border-radius: 3px;
+    padding: 2mm 2.5mm; white-space: pre-wrap; color: #22303c;
+  }
+  pre .kw { color: #0a5d8a; font-weight: 600; }
+  .where { font-size: 8pt; color: #6c7781; margin: 0 0 1mm; }
+  footer { margin-top: 4mm; border-top: 1px solid #d8dee4; padding-top: 2mm; font-size: 8pt; color: #6c7781; }
+</style>
+</head>
+<body>
+
+<h1>Why these six tables exist</h1>
+<p class="sub">Comments to paste into <b>db/schema.sql</b>, directly above each CREATE TABLE — refund_agent</p>
+
+<div class="intro">
+  Each comment answers two questions in two lines: <b>what the table holds</b> and <b>which failure it prevents</b>.
+  Keep the "why" next to the table, not only in your head.
+</div>
+
+<div class="block">
+  <div class="head"><span class="name">runs</span><span class="tag">one row per case</span></div>
+  <pre><span class="kw">-- runs:</span> one row per customer case. case_id UNIQUE stops the same case being started twice,
+<span class="kw">--</span> and the lease columns let a case abandoned by a crashed worker be picked up again.</pre>
+</div>
+
+<div class="block">
+  <div class="head"><span class="name">steps</span><span class="tag">one row per step</span></div>
+  <pre><span class="kw">-- steps:</span> one row per step the agent took, with what it sent and received.
+<span class="kw">--</span> UNIQUE (run_id, idx) stops a retry from recording the same step twice.</pre>
+</div>
+
+<div class="block">
+  <div class="head"><span class="name">checkpoints</span><span class="tag">resume point</span></div>
+  <pre><span class="kw">-- checkpoints:</span> the small state saved after a step, so a crashed run resumes from there
+<span class="kw">--</span> instead of starting the whole case over.</pre>
+</div>
+
+<div class="block">
+  <div class="head"><span class="name">idempotency</span><span class="tag">money guard</span></div>
+  <pre><span class="kw">-- idempotency:</span> a claim written BEFORE calling the payment provider, keyed by case.
+<span class="kw">--</span> A retry collides with this unique key instead of refunding the customer twice.</pre>
+</div>
+
+<div class="block">
+  <div class="head"><span class="name">approvals</span><span class="tag">human gate</span></div>
+  <pre><span class="kw">-- approvals:</span> refunds above the threshold wait here for a human decision.
+<span class="kw">--</span> Records who approved, when, and why, so a resumed run can tell "approved" from "still waiting".</pre>
+</div>
+
+<div class="block">
+  <div class="head"><span class="name">events</span><span class="tag">append-only facts</span></div>
+  <pre><span class="kw">-- events:</span> append-only facts about the world (order delivered, payment captured).
+<span class="kw">--</span> They are the evidence a decision or refund can be checked against; a change is a new event.</pre>
+</div>
+
+<footer>
+  <b>--</b> is a SQL comment: valid anywhere in the file, ignored by psql -f. · Money is stored as integer cents.
+  · Refunds ≤ $50.00 run automatically; above that a human approves.
+</footer>
+
+</body>
+</html>

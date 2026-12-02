@@ -6,6 +6,10 @@ DROP TABLE IF EXISTS idempotency CASCADE;
 DROP TABLE IF EXISTS checkpoints CASCADE;
 DROP TABLE IF EXISTS steps CASCADE;    
 DROP TABLE IF EXISTS runs CASCADE;
+
+
+-- runs: one row per customer case. case_id UNIQUE stops the same case being started twice,
+-- and the lease columns let a case abandoned by a crashed worker be picked up again.
 CREATE TABLE runs (
     id               BIGSERIAL PRIMARY KEY,
     case_id          TEXT NOT NULL UNIQUE,

@@ -1,0 +1,206 @@
+"""The seven steps of one refund case.
+
+A step is a plain function: it receives the accumulated state dict and returns
+the facts it produced. The runner merges that return value into the state and
+passes it to the next step.
+
+Two rules make crash recovery possible later:
+
+1. A step never writes to the database itself. The runner records what happened,
+   in the same transaction as the checkpoint.
+2. A step never reads the clock or the network directly. Anything non-deterministic
+   (an LLM call, a provider call) is passed in or faked, so a replay is exact.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from datetime import date
+from typing import Any, Callable
+
+State = dict[str, Any]
+StepFn = Callable[[State], State]
+
+# --- Fake providers -------------------------------------------------------
+# Stand-ins for the ticket inbox and the order service. Later these move into a
+# separate "provider" schema so the agent cannot grade its own homework.
+
+TICKETS: dict[str, dict[str, Any]] = {
+    "T1001": {
+        "subject": "Broken headphones",
+        "body": "The left side stopped working as soon as I opened the box.",
+        "order_id": "O5001",
+    },
+    "T1002": {
+        "subject": "Where is my parcel?",
+        "body": "Ordered ten days ago, tracking has not moved.",
+        "order_id": "O5002",
+    },
+}
+
+ORDERS: dict[str, dict[str, Any]] = {
+    "O5001": {
+        "order_id": "O5001",
+        "amount_cents": 8900,
+        "purchase_date": "2026-11-14",
+        "status": "delivered",
+        "email": "sam@example.com",
+    },
+    "O5002": {
+        "order_id": "O5002",
+        "amount_cents": 2500,
+        "purchase_date": "2026-11-14",
+        "status": "in_transit",
+        "email": "alex@example.com",
+    },
+}
+
+# Policy that applied on the purchase date (later: a versioned lookup).
+POLICY_WINDOW_DAYS = 30
+
+# Money tiers, in integer cents ($50.00 and $500.00).
+AUTO_LIMIT_CENTS = 5_000
+HUMAN_LIMIT_CENTS = 50_000
+
+
+def money(cents: int) -> str:
+    """Format integer cents as dollars, without using floats."""
+    return f"${cents // 100}.{cents % 100:02d}"
+
+
+# --- The steps ------------------------------------------------------------
+
+
+def read_ticket(state: State) -> State:
+    """Turn a ticket id into the facts the later steps need.
+
+    Example of a finished step. Returns only the keys it adds to the state.
+    """
+    ticket = TICKETS[state["ticket_id"]]
+    return {
+        "order_id": ticket["order_id"],
+        "issue": "damaged",
+        "confidence": 0.9,
+    }
+
+
+def lookup_order(state: State) -> State:
+    """Load the order, including its amount and purchase date.
+
+    Return keys: order_id, amount_cents, purchase_date, status, email
+    """
+    order = ORDERS[state["order_id"]]
+    return {
+        "order_id": order["order_id"],
+        "amount_cents": order["amount_cents"],
+        "purchase_date": order["purchase_date"],
+        "status": order["status"],
+        "email": order["email"],
+    }
+
+
+def check_policy(state: State) -> State:
+    """Decide whether the policy allows a refund for this order.
+
+    Return keys: window_days, within_window (bool), reason
+    """
+    purchased = date.fromisoformat(state["purchase_date"])
+    days_since_purchase = (date.today() - purchased).days
+    within_window = days_since_purchase <= POLICY_WINDOW_DAYS
+
+    if within_window:
+        reason = f"purchased {days_since_purchase} days ago, inside the {POLICY_WINDOW_DAYS}-day window"
+    else:
+        reason = f"purchased {days_since_purchase} days ago, outside the {POLICY_WINDOW_DAYS}-day window"
+
+    return {
+        "window_days": POLICY_WINDOW_DAYS,
+        "within_window": within_window,
+        "reason": reason,
+    }
+
+
+def decide_refund(state: State) -> State:
+    """The one step that will call a model. For now, a fake that imitates it.
+
+    Return keys: decision ("refund" | "deny" | "escalate"), reason, confidence
+    """
+    amount = state["amount_cents"]
+
+    # Too big for automation: a human decides, regardless of the issue.
+    if amount > HUMAN_LIMIT_CENTS:
+        return {
+            "decision": "escalate",
+            "reason": f"{money(amount)} is above the {money(HUMAN_LIMIT_CENTS)} automation limit; needs a human",
+            "confidence": 1.0,
+        }
+
+    # Policy says no: the issue is not one we cover.
+    if state["issue"] != "damaged":
+        return {
+            "decision": "deny",
+            "reason": f"issue '{state['issue']}' is not a covered reason for refund",
+            "confidence": 0.6,
+        }
+
+    # Policy says no: outside the window that applied on the purchase date.
+    if not state["within_window"]:
+        return {
+            "decision": "deny",
+            "reason": state.get("reason", "outside the refund window"),
+            "confidence": 0.9,
+        }
+
+    return {
+        "decision": "refund",
+        "reason": f"damaged on arrival, within the {state['window_days']}-day window",
+        "confidence": 0.9,
+    }
+
+
+def create_refund(state: State) -> State:
+    """Ask the payment provider to refund. Faked, no network, no money.
+
+    Return keys: provider_refund_id, status
+    """
+    # Deterministic on purpose: the same case must produce the same id, so a
+    # replay after a crash looks like the same refund, not a new one.
+    digest = hashlib.sha1(state["case_id"].encode()).hexdigest()[:12]
+    return {
+        "provider_refund_id": f"pay_{digest}",
+        "refunded_cents": state["amount_cents"],
+        "status": "succeeded",
+    }
+
+
+def send_email(state: State) -> State:
+    """Tell the customer what happened. Faked.
+
+    Return keys: message_id, status
+    """
+    digest = hashlib.sha1(f"{state['case_id']}:email".encode()).hexdigest()[:12]
+    return {
+        "message_id": f"msg_{digest}",
+        "to": state["email"],
+        "template": state["decision"],
+        "status": "sent",
+    }
+
+
+def close_case(state: State) -> State:
+    """Mark the case finished.
+
+    Return keys: closed (bool)
+    """
+    return {"closed": True}
+
+
+STEPS: list[tuple[str, StepFn]] = [
+    ("read_ticket", read_ticket),
+    ("lookup_order", lookup_order),
+    ("check_policy", check_policy),
+    ("decide_refund", decide_refund),
+    ("create_refund", create_refund),
+    ("send_email", send_email),
+    ("close_case", close_case),
+]
