@@ -12,11 +12,14 @@ Two rules make crash recovery possible later:
    (an LLM call, a provider call) is passed in or faked, so a replay is exact.
 """
 
+
 from __future__ import annotations
 
 import hashlib
 from datetime import date
 from typing import Any, Callable
+
+from .fake_payment import charge
 
 State = dict[str, Any]
 StepFn = Callable[[State], State]
@@ -159,17 +162,16 @@ def decide_refund(state: State) -> State:
 
 
 def create_refund(state: State) -> State:
-    """Ask the payment provider to refund. Faked, no network, no money.
+    """Ask the payment provider to refund.
 
-    Return keys: provider_refund_id, status
+    The provider is idempotent on the key, so calling this twice returns the
+    same refund instead of issuing a second one.
     """
-    # Deterministic on purpose: the same case must produce the same id, so a
-    # replay after a crash looks like the same refund, not a new one.
-    digest = hashlib.sha1(state["case_id"].encode()).hexdigest()[:12]
+    result = charge(f"{state['case_id']}:refund", state["amount_cents"])
     return {
-        "provider_refund_id": f"pay_{digest}",
-        "refunded_cents": state["amount_cents"],
-        "status": "succeeded",
+        "provider_refund_id": result["refund_id"],
+        "refunded_cents": result["amount_cents"],
+        "status": result["status"],
     }
 
 

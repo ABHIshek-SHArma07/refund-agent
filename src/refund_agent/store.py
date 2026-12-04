@@ -168,3 +168,170 @@ def complete_claim(key: str, provider_refund_id: str) -> None:
             """,
             (provider_refund_id, key),
         )
+
+
+def expired_runs() -> list[tuple[int, str]]:
+    """Runs still marked running whose lease has run out.
+
+    A run that died before it ever took a lease has NULL there, so it counts as
+    expired too: nobody can be holding it.
+    """
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, case_id
+            FROM runs
+            WHERE status = 'running'
+              AND (lease_expires_at IS NULL OR lease_expires_at < now())
+            ORDER BY id
+            """
+        )
+        return [(row[0], row[1]) for row in cur.fetchall()]
+
+
+
+def claim_lease(run_id: int, owner: str, seconds: int) -> bool:
+    """Take ownership of a run, unless another worker holds a live lease."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE runs
+            SET lease_owner = %s,
+                lease_expires_at = now() + make_interval(secs => %s::int),
+                updated_at = now()
+            WHERE id = %s
+              AND (lease_owner IS NULL
+                   OR lease_expires_at IS NULL
+                   OR lease_expires_at < now()
+                   OR lease_owner = %s)
+            RETURNING id
+            """,
+            (owner, seconds, run_id, owner),
+        )
+        return cur.fetchone() is not None
+
+
+def renew_lease(run_id: int, owner: str, seconds: int) -> bool:
+    """Push the expiry forward. False means the lease is no longer ours."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE runs
+            SET lease_expires_at = now() + make_interval(secs => %s::int),
+                updated_at = now()
+            WHERE id = %s AND lease_owner = %s
+            RETURNING id
+            """,
+            (seconds, run_id, owner),
+        )
+        return cur.fetchone() is not None
+
+
+def get_run(run_id: int) -> dict | None:
+    """The run row, or None if it does not exist."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT id, case_id, status FROM runs WHERE id = %s", (run_id,))
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {"id": row[0], "case_id": row[1], "status": row[2]}
+
+
+def park_run(run_id: int) -> None:
+    """Stop the run and release the lease: a human is needed."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE runs
+            SET status = 'pending_approval', lease_owner = NULL,
+                lease_expires_at = NULL, updated_at = now()
+            WHERE id = %s
+            """,
+            (run_id,),
+        )
+
+
+def create_approval(run_id: int, amount_cents: int) -> None:
+    """Open a pending approval for this run, unless one already exists."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO approvals (run_id, amount_cents, status)
+            VALUES (%s, %s, 'pending')
+            ON CONFLICT (run_id) DO NOTHING
+            """,
+            (run_id, amount_cents),
+        )
+
+
+def get_approval(run_id: int) -> dict | None:
+    """The approval for this run, if one was opened."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, run_id, amount_cents, status, decided_by
+            FROM approvals
+            WHERE run_id = %s
+            """,
+            (run_id,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "id": row[0],
+            "run_id": row[1],
+            "amount_cents": row[2],
+            "status": row[3],
+            "decided_by": row[4],
+        }
+
+
+def decide_approval(run_id: int, decision: str, decided_by: str) -> bool:
+    """Approve or reject a pending approval.
+
+    False means there was nothing pending for this run. Approving re-opens the
+    run so the runner can continue; rejecting closes it as failed.
+    """
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE approvals
+            SET status = %s, decided_by = %s, decided_at = now()
+            WHERE run_id = %s AND status = 'pending'
+            RETURNING id
+            """,
+            (decision, decided_by, run_id),
+        )
+        if cur.fetchone() is None:
+            return False
+
+        new_status = "running" if decision == "approved" else "failed"
+        cur.execute(
+            "UPDATE runs SET status = %s, updated_at = now() WHERE id = %s",
+            (new_status, run_id),
+        )
+        return True
+
+
+def pending_approvals() -> list[dict]:
+    """Runs waiting for a human, oldest first."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT a.run_id, r.case_id, a.amount_cents, a.created_at
+            FROM approvals a
+            JOIN runs r ON r.id = a.run_id
+            WHERE a.status = 'pending'
+            ORDER BY a.created_at
+            """
+        )
+        return [
+            {
+                "run_id": row[0],
+                "case_id": row[1],
+                "amount_cents": row[2],
+                "created_at": row[3],
+            }
+            for row in cur.fetchall()
+        ]
