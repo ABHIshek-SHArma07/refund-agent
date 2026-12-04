@@ -126,7 +126,7 @@ def test_large_refund_waits_for_a_human() -> None:
 
     result = _cli("run", "T1001", "O5001")  # 8900 cents
     assert result.returncode == 0, result.stderr
-    assert "needs approval" in result.stdout
+    assert "needs a human" in result.stdout
 
     refunds, _, status = _facts()
     assert refunds == 0
@@ -135,6 +135,24 @@ def test_large_refund_waits_for_a_human() -> None:
     run_id = _run_id()
     approved = _cli("approve", str(run_id))
     assert approved.returncode == 0, approved.stderr
+
+    refunds, claims, status = _facts()
+    assert (refunds, claims, status) == (1, 1, "done")
+
+
+def test_escalation_waits_and_a_human_can_approve() -> None:
+    _reset()
+
+    result = _cli("run", "T1003", "O5003")  # 60000 cents: above the automation limit
+    assert result.returncode == 0, result.stderr
+    assert "needs a human (escalate)" in result.stdout
+
+    refunds, _, status = _facts()
+    assert refunds == 0
+    assert status == "pending_approval"
+
+    run_id = _run_id()
+    assert _cli("approve", str(run_id)).returncode == 0
 
     refunds, claims, status = _facts()
     assert (refunds, claims, status) == (1, 1, "done")

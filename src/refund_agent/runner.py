@@ -30,6 +30,7 @@ from .store import (
     get_claim,
     latest_checkpoint,
     park_run,
+    record_event,
     record_step,
     renew_lease,
 )
@@ -71,6 +72,8 @@ def run_local(ticket_id: str, order_id: str) -> State:
     run_id, created = create_run(case_id)
     origin = "new" if created else "existing"
     print(f"case: {case_id}  run: {run_id} ({origin})")
+    if created:
+        record_event(run_id, "run.started", {"case_id": case_id})
 
     owner = f"pid-{os.getpid()}"
     if not claim_lease(run_id, owner, LEASE_SECONDS):
@@ -89,6 +92,7 @@ def run_local(ticket_id: str, order_id: str) -> State:
     else:
         last_done, state = checkpoint
         print(f"resuming after step {last_done}")
+        record_event(run_id, "run.resumed", {"after_step": last_done})
 
     for idx, (kind, fn) in enumerate(STEPS):
         if not renew_lease(run_id, owner, LEASE_SECONDS):
@@ -103,23 +107,42 @@ def run_local(ticket_id: str, order_id: str) -> State:
 
         # --- human gate: decide before any money moves -------------------
         if kind == "create_refund":
-            if state.get("decision") != "refund":
-                output = {"skipped": True, "reason": f"decision was {state.get('decision')}"}
+            decision = state.get("decision")
+            approval = get_approval(run_id)
+
+            if decision == "deny":
+                output = {"skipped": True, "reason": "decision was deny"}
                 state.update(output)
                 record_step(run_id, idx, kind, input_data, output, state)
-                print(f"{idx}  {kind:<14} -> skipped ({output['reason']})")
+                print(f"{idx}  {kind:<14} -> skipped (decision was deny)")
                 continue
 
-            approval = get_approval(run_id)
-            if state["amount_cents"] > AUTO_LIMIT_CENTS and (
-                approval is None or approval["status"] != "approved"
-            ):
+            # An approved escalation becomes a refund: the human outranks the model.
+            approved = approval is not None and approval["status"] == "approved"
+            if approved:
+                state["decision"] = decision = "refund"
+
+            needs_human = not approved and (
+                decision == "escalate"
+                or (decision == "refund" and state["amount_cents"] > AUTO_LIMIT_CENTS)
+            )
+            if needs_human:
                 if approval is None:
-                    create_approval(run_id, state["amount_cents"])
+                    note = (
+                        "escalated by the model"
+                        if decision == "escalate"
+                        else "above the auto limit"
+                    )
+                    create_approval(run_id, state["amount_cents"], note)
                 park_run(run_id)
+                record_event(
+                    run_id,
+                    "approval.requested",
+                    {"amount_cents": state["amount_cents"], "decision": decision},
+                )
                 print(
-                    f"{idx}  {kind:<14} -> {money(state['amount_cents'])} needs approval "
-                    f"(run {run_id}); run: refund-agent approve {run_id}"
+                    f"{idx}  {kind:<14} -> {money(state['amount_cents'])} needs a human "
+                    f"({decision}); run: refund-agent approve {run_id}"
                 )
                 return state
 

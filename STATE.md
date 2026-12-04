@@ -12,13 +12,14 @@ _Update this before ending a session. It is the cold-start memory._
   - Crash points: `CRASH_AT=before_<step>` / `after_<step>`, 14 points, `os._exit(1)`.
   - Leases: `claim_lease` / `renew_lease`, 30 s, cleared by `finish_run`.
   - Sweeper: `refund-agent sweep` resumes runs whose lease expired.
-  - Approval gate: > $50 parks as `pending_approval`; `pending` / `approve` / `reject` commands.
-  - Tests: `tests/test_crash_matrix.py` — 16 passing (14 crash points + rerun + approval).
+  - Approval gate: > $50 parks as `pending_approval`; > $500 escalates; `pending` / `approve` / `reject` commands. Approving an escalation turns it into a refund.
+  - `events`: lifecycle rows written on start, resume, park, approve/reject, finish, and sweeper takeover.
+  - `attempts` on `idempotency` increments when a claim is refused, so a retried action is visible.
+  - Tests: `tests/test_crash_matrix.py` — 31 passing (14 crash points, rerun, approval, escalation).
 - **Next:**
   1. Real LLM in `steps.decide_refund` (Ollama locally, or Groq), same output shape, validate `decision`.
-  2. `events` table is still unused — record lifecycle facts.
-  3. Optional: `pay` command or a Tkinter demo window for the provider.
-  4. Phase 2 (self-healing) only after the core stays green.
+  2. Optional: `pay` command or a Tkinter demo window for the provider.
+  3. Phase 2 (self-healing) only after the core stays green.
 - **Blocked:** none
 - **Tooling notes:**
   - Run with `uv run --no-sync ...`; plain `uv run` can hit `Access is denied` on `.venv` under OneDrive.

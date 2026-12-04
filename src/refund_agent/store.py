@@ -110,6 +110,10 @@ def finish_run(run_id: int) -> None:
             """,
             (run_id,),
         )
+        cur.execute(
+            "INSERT INTO events (run_id, type, payload) VALUES (%s, 'run.finished', '{}'::jsonb)",
+            (run_id,),
+        )
 
 
 def claim_key(key: str, run_id: int, amount_cents: int) -> bool:
@@ -132,7 +136,16 @@ def claim_key(key: str, run_id: int, amount_cents: int) -> bool:
             """,
             (key, run_id, amount_cents),
         )
-        return cur.fetchone() is not None
+        row = cur.fetchone()
+        if row is not None:
+            return True
+
+        # Someone else holds the key: count the attempt, do not take it.
+        cur.execute(
+            "UPDATE idempotency SET attempts = attempts + 1 WHERE key = %s",
+            (key,),
+        )
+        return False
 
 
 def get_claim(key: str) -> dict | None:
@@ -251,16 +264,16 @@ def park_run(run_id: int) -> None:
         )
 
 
-def create_approval(run_id: int, amount_cents: int) -> None:
+def create_approval(run_id: int, amount_cents: int, note: str | None = None) -> None:
     """Open a pending approval for this run, unless one already exists."""
     with connect() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO approvals (run_id, amount_cents, status)
-            VALUES (%s, %s, 'pending')
+            INSERT INTO approvals (run_id, amount_cents, status, note)
+            VALUES (%s, %s, 'pending', %s)
             ON CONFLICT (run_id) DO NOTHING
             """,
-            (run_id, amount_cents),
+            (run_id, amount_cents, note),
         )
 
 
@@ -311,7 +324,20 @@ def decide_approval(run_id: int, decision: str, decided_by: str) -> bool:
             "UPDATE runs SET status = %s, updated_at = now() WHERE id = %s",
             (new_status, run_id),
         )
+        cur.execute(
+            "INSERT INTO events (run_id, type, payload) VALUES (%s, %s, %s::jsonb)",
+            (run_id, f"approval.{decision}", json.dumps({"decided_by": decided_by})),
+        )
         return True
+
+
+def record_event(run_id: int, event_type: str, payload: dict | None = None) -> None:
+    """Append a lifecycle fact. Events are never updated or deleted."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO events (run_id, type, payload) VALUES (%s, %s, %s::jsonb)",
+            (run_id, event_type, json.dumps(payload or {})),
+        )
 
 
 def pending_approvals() -> list[dict]:

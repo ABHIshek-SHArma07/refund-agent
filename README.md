@@ -38,7 +38,9 @@ Hard rules the model cannot break:
 | --- | --- |
 | ≤ $50.00 and clear policy match | auto-execute |
 | $50.01 – $500.00 | park in `pending_approval`, wait for a human |
-| > $500.00, or fraud / legal flags | human queue; the AI only recommends |
+| > $500.00 | escalate: parks for a human; approval turns it into a refund, rejection closes it |
+
+Fraud and legal flags are not modelled yet; they would join the escalate path.
 
 Money is stored in **integer cents** (`amount_cents`), never floats — `$50.00` is `5000`, and the boundary is `<= 5000`, with no rounding ambiguity.
 

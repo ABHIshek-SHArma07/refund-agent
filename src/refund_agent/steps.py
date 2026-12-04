@@ -39,6 +39,11 @@ TICKETS: dict[str, dict[str, Any]] = {
         "body": "Ordered ten days ago, tracking has not moved.",
         "order_id": "O5002",
     },
+    "T1003": {
+        "subject": "Laptop arrived cracked",
+        "body": "The screen is cracked and the case is dented.",
+        "order_id": "O5003",
+    },
 }
 
 ORDERS: dict[str, dict[str, Any]] = {
@@ -55,6 +60,13 @@ ORDERS: dict[str, dict[str, Any]] = {
         "purchase_date": "2026-11-14",
         "status": "in_transit",
         "email": "alex@example.com",
+    },
+    "O5003": {
+        "order_id": "O5003",
+        "amount_cents": 60000,
+        "purchase_date": "2026-12-01",
+        "status": "delivered",
+        "email": "ravi@example.com",
     },
 }
 
