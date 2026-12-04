@@ -7,7 +7,7 @@ The interesting part is not the model. It is the runtime around it: checkpoints,
 > **The guarantee:** every eligible case ends with exactly one refund. Never two. Never zero by accident.
 > Unknown states are flagged for a human, never silently ignored.
 
-**Status:** week 1 of 6 — schema complete, runner in progress. Nothing here has run a real refund yet; the fake payment provider and the crash matrix are next.
+**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 16-test crash matrix all passing. The model is still a deterministic fake; the payment provider is a fake with its own schema.
 
 ---
 
@@ -47,7 +47,7 @@ Money is stored in **integer cents** (`amount_cents`), never floats — `$50.00`
 ## Architecture
 
 ```
-CLI (run / resume / sweep / approve)
+CLI (run / sweep / pending / approve / reject)
   └── Runner
         ├── 7 step functions
         ├── Store            Postgres: step + checkpoint in one transaction
@@ -155,15 +155,15 @@ The acceptance test kills the process at each step boundary and counts refunds *
 
 | Crash point | What the DB knows | Resume behaviour | Outcome |
 | --- | --- | --- | --- |
-| Before the refund call | step not started | create once | 1 refund |
-| During the refund call | key `claimed` | reconcile with provider by key | 1 refund |
-| After the refund, before checkpoint | key exists | same key, no-op | 1 refund |
-| Between refund and email | refund step done | send email once | 1 refund, 1 email |
-| During email | email key claimed | skip or confirm | 1 email |
+| Before the claim | step not started | create once | 1 refund |
+| After the claim, before the provider call | key `claimed`, no provider row | ask the provider, then charge | 1 refund |
+| After the provider call, before recording | key `claimed`, provider has the row | reuse the provider's refund | 1 refund |
+| After the refund step is recorded | refund step done | skip, send email | 1 refund, 1 email |
+| During email | email step not recorded | send email | 1 email |
 | After email, before close | steps done | close the case | done |
-| Never restarted | status `running` | sweeper resumes on expiry | done |
+| Never restarted | status `running`, lease expires | sweeper resumes | done |
 
-There is no `kill -9` equivalent on Windows, so the runner exits at a **named crash point** when `CRASH_AT` is set (`before_refund`, `during_refund`, `after_refund`, `before_email`, ...).
+There is no `kill -9` equivalent on Windows, so the runner exits at a **named crash point** when `CRASH_AT` is set: `before_<step>` or `after_<step>` for each of the seven steps — for example `before_create_refund`, `after_send_email`.
 
 **Honest limit:** if a provider offered neither idempotency nor query-by-key, the correct outcome is `unknown` and a human — not a guess. That is a designed behaviour, not a failure.
 
@@ -185,9 +185,19 @@ createdb -U postgres refund_agent
 
 # 4. apply the schema
 psql -U postgres -d refund_agent -v ON_ERROR_STOP=1 -f db/schema.sql
+psql -U postgres -d refund_agent -v ON_ERROR_STOP=1 -f db/providers.sql
 
 # 5. tests
 uv run pytest -q
+```
+
+Then try it:
+
+```powershell
+uv run refund-agent run T1001 O5001     # $89: parks for approval
+uv run refund-agent pending
+uv run refund-agent approve 1
+uv run refund-agent sweep
 ```
 
 `db/schema.sql` is a **dev rebuild script**: it drops and recreates every table. Never run it against data you care about. Real changes will go in numbered migration files.
@@ -199,13 +209,13 @@ uv run pytest -q
 | # | Milestone | Status |
 | --- | --- | --- |
 | 1 | Schema: six tables, constraints, indexes | ✅ |
-| 2 | Runner + fake steps + fake LLM, one run visible as rows | ⬜ |
-| 3 | Checkpoints + `resume` from the last completed step | ⬜ |
-| 4 | Idempotency claims + intent/effect ledger | ⬜ |
-| 5 | LLM decision, validation, eval set | ⬜ |
-| 6 | Approval gate + `approve` command | ⬜ |
-| 7 | Leases + sweeper | ⬜ |
-| 8 | Crash matrix + chaos runs | ⬜ |
+| 2 | Runner + fake steps + fake LLM, one run visible as rows | ✅ |
+| 3 | Checkpoints + resume from the last completed step | ✅ |
+| 4 | Idempotency claims + provider-side counting | ✅ |
+| 5 | LLM decision, validation, eval set | ⬜ (deterministic fake for now) |
+| 6 | Approval gate + `approve` command | ✅ |
+| 7 | Leases + sweeper | ✅ |
+| 8 | Crash matrix + chaos runs | ✅ (16 tests) |
 
 Self-healing (detectors, repair ledger, failure clustering, retrieval over versioned policies) is deliberately **deferred** until the durable core passes its five checks. No vector database, no FAISS, no multi-agent anything until then.
 
@@ -226,9 +236,10 @@ Web UI, dashboards, Docker, Redis, ORM, LangChain, vector search (phase 1), fine
 ## Repository layout
 
 ```
-db/schema.sql          six tables (dev rebuild script)
-docs/tables.pdf        one-page reference
-src/refund_agent/      runtime (in progress)
-tests/                 reference model + crash matrix
-STATE.md               cold-start notes: what's done, what's next
+db/schema.sql            six tables (dev rebuild script)
+db/providers.sql         the fake payment provider's own books
+docs/tables.pdf          one-page reference
+src/refund_agent/        cli, runner, steps, store, sweeper, fake_payment
+tests/                   reference model + crash matrix
+STATE.md                 cold-start notes: what's done, what's next
 ```
