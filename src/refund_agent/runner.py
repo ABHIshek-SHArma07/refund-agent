@@ -28,6 +28,7 @@ from .store import (
     finish_run,
     get_approval,
     get_claim,
+    get_run,
     latest_checkpoint,
     park_run,
     record_event,
@@ -72,6 +73,12 @@ def run_local(ticket_id: str, order_id: str) -> State:
     run_id, created = create_run(case_id)
     origin = "new" if created else "existing"
     print(f"case: {case_id}  run: {run_id} ({origin})")
+
+    run = get_run(run_id)
+    if run is not None and run["status"] in ("done", "failed"):
+        print(f"run {run_id} is already {run['status']}; nothing to do")
+        return {}
+
     if created:
         record_event(run_id, "run.started", {"case_id": case_id})
 

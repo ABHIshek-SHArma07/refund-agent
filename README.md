@@ -203,7 +203,7 @@ uv run refund-agent pending
 uv run refund-agent approve 1
 uv run refund-agent sweep
 
-# optional: a small window over the same database
+# optional: browse and run the cases from a window
 uv run python tools/demo_gui.py
 
 # wipe the demo data (no psql path needed)
@@ -237,6 +237,10 @@ Run them all at once:
 uv run python tools/demo_all.py --reset   # clean board, then every case
 uv run python tools/demo_all.py           # add to the existing board
 ```
+
+The window has two tabs. **Cases** lists all 12 with the policy's expected outcome and their last run status: select one and press *Run selected*, or *Run all 12*. **Runs** shows events and provider refunds, with Approve/Reject. Work happens on a background thread, so the window stays responsive.
+
+Re-running a case that is already `done` or `failed` is a no-op; use *Reset board* to start over.
 
 `db/schema.sql` is a **dev rebuild script**: it drops and recreates every table. Never run it against data you care about. Real changes will go in numbered migration files.
 

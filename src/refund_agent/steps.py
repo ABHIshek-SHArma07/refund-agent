@@ -36,6 +36,11 @@ def _days_ago(days: int) -> str:
     return (date.today() - timedelta(days=days)).isoformat()
 
 
+def _days_since(purchase_date: str) -> int:
+    """How old an order is today, in whole days."""
+    return (date.today() - date.fromisoformat(purchase_date)).days
+
+
 TICKETS: dict[str, dict[str, Any]] = {
     "T1001": {
         "subject": "Broken headphones",
@@ -218,16 +223,22 @@ def money(cents: int) -> str:
 
 
 def list_cases() -> list[dict]:
-    """The built-in demo cases, for `refund-agent cases`."""
-    return [
-        {
-            "ticket_id": ticket_id,
-            "order_id": ticket["order_id"],
-            "issue": ticket["issue"],
-            "amount_cents": ORDERS[ticket["order_id"]]["amount_cents"],
-        }
-        for ticket_id, ticket in TICKETS.items()
-    ]
+    """The built-in demo cases, for `refund-agent cases` and the demo window."""
+    cases = []
+    for ticket_id, ticket in TICKETS.items():
+        order = ORDERS[ticket["order_id"]]
+        cases.append(
+            {
+                "ticket_id": ticket_id,
+                "order_id": ticket["order_id"],
+                "subject": ticket["subject"],
+                "body": ticket["body"],
+                "issue": ticket["issue"],
+                "amount_cents": order["amount_cents"],
+                "days_since_purchase": _days_since(order["purchase_date"]),
+            }
+        )
+    return cases
 
 
 # --- The steps ------------------------------------------------------------
@@ -266,8 +277,7 @@ def check_policy(state: State) -> State:
 
     Return keys: window_days, within_window (bool), reason
     """
-    purchased = date.fromisoformat(state["purchase_date"])
-    days_since_purchase = (date.today() - purchased).days
+    days_since_purchase = _days_since(state["purchase_date"])
     within_window = days_since_purchase <= POLICY_WINDOW_DAYS
 
     if within_window:
