@@ -58,5 +58,5 @@ def ask_json(system: str, user: str) -> dict:
         response.raise_for_status()
         content = response.json()["choices"][0]["message"]["content"]
         return json.loads(content)
-    except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+    except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError) as exc:
         raise LLMError(str(exc)) from exc
