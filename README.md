@@ -292,5 +292,10 @@ tools/web_ui.py          local browser UI (stdlib http.server); page in web_ui.h
 tools/demo_all.py        run every built-in case, then print a summary
 tools/reset_db.py        clear demo data without psql
 tests/                   68 tests: reference model, crash matrix, LLM validation, demo cases, console
+LICENSE                  MIT
 STATE.md                 cold-start notes: what's done, what's next
 ```
+
+## License
+
+MIT — see [`LICENSE`](LICENSE). Use it, learn from it, build on it.
