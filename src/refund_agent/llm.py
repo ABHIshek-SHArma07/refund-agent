@@ -3,7 +3,7 @@
 Configured from .env:
     LLM_MODE=fake|live
     LLM_BASE_URL=https://api.groq.com/openai/v1   (any OpenAI-compatible endpoint)
-    LLM_MODEL=llama-3.1-8b-instant
+    LLM_MODEL=openai/gpt-oss-20b
     LLM_API_KEY=gsk_...
 
 The answer is never trusted: the caller parses and validates it.
@@ -17,7 +17,7 @@ import os
 import httpx
 
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_MODEL = "llama-3.1-8b-instant"
+DEFAULT_MODEL = "openai/gpt-oss-20b"
 TIMEOUT_SECONDS = 20
 
 

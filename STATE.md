@@ -2,7 +2,7 @@
 
 _Update this before ending a session. It is the cold-start memory._
 
-- **Milestone:** durable core complete; the AI decision is still a deterministic fake
+- **Milestone:** durable core complete; live model verified end-to-end on the fixtures
 - **Done:**
   - Schema: six tables (`runs`, `steps`, `checkpoints`, `idempotency`, `approvals`, `events`) + `provider.refunds`.
   - Runtime: `cli.py`, `runner.py`, `steps.py`, `store.py`, `sweeper.py`, `fake_payment.py`.
@@ -15,15 +15,17 @@ _Update this before ending a session. It is the cold-start memory._
   - Approval gate: > $50 parks as `pending_approval`; > $500 escalates; `pending` / `approve` / `reject` commands. Approving an escalation turns it into a refund.
   - `events`: lifecycle rows written on start, resume, park, approve/reject, finish, and sweeper takeover.
   - `attempts` on `idempotency` increments when a claim is refused, so a retried action is visible.
-  - LLM: `llm.py` + `LLM_MODE=fake|live`; validated JSON, hard money tiers in code, escalate on any failure.
-  - Tests: `tests/test_crash_matrix.py` — 31 passing (14 crash points, rerun, approval, escalation).
+  - LLM: `llm.py` + `LLM_MODE=fake|live`; validated JSON, hard money tiers in code, escalate on any failure. Verified live with Groq `openai/gpt-oss-20b`: T1001 refund, T1002 refund + auto-charge, T1003 escalate (model skipped). The prompt does not receive the $50/$500 limits — the model judges policy only.
+  - Tests: 52 passing — `test_crash_matrix.py` (31) and `test_llm_validation.py` (21, offline).
 - **Next:**
-  1. Try `LLM_MODE=live` with a real key and a real endpoint; confirm the model's answer matches the fake on the fixture cases.
-  2. Optional: `pay` command or a Tkinter demo window for the provider.
-  3. Phase 2 (self-healing) only after the core stays green.
+  1. Tkinter demo window for runs, approvals, and provider refunds (next).
+  2. Phase 2 (self-healing) only after the core stays green.
+  3. Optional: `pay` command.
 - **Blocked:** none
 - **Tooling notes:**
   - Run with `uv run --no-sync ...`; plain `uv run` can hit `Access is denied` on `.venv` under OneDrive.
+  - Reset the DB: `uv run --no-sync python tools/reset_db.py` (no psql path or password needed).
+  - Console output replaces non-encodable characters instead of crashing (`cli.main` reconfigures stdout/stderr).
   - `python` on PATH is system 3.14; use `uv run` or activate `.venv`.
   - Apply SQL: `psql -U postgres -d refund_agent -v ON_ERROR_STOP=1 -f db/schema.sql` and `-f db/providers.sql`.
   - `db/schema.sql` drops and recreates the agent's tables; `db/providers.sql` is separate and survives that.

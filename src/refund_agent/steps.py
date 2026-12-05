@@ -145,10 +145,12 @@ SYSTEM_PROMPT = """You are a refund reviewer for an online store.
 Decide from the facts given. Reply with JSON only, in this shape:
 {"decision": "refund" | "deny" | "escalate", "reason": "<one sentence>", "confidence": <0.0-1.0>}
 
-Rules:
-- damaged item, inside the window -> refund
-- outside the window, or not damaged -> deny
-- above the automation limit -> escalate
+Policy:
+- damaged item, inside the refund window -> refund
+- not damaged, or outside the window -> deny
+- facts unclear or contradictory -> escalate
+
+Money limits are enforced by the system, not by you: never decide based on the amount.
 Never invent facts. If unsure, escalate."""
 
 
@@ -172,11 +174,9 @@ def decide_refund(state: State) -> State:
 
     facts = {
         "issue": state["issue"],
-        "amount_cents": amount,
         "days_since_purchase": state.get("days_since_purchase"),
         "within_window": state["within_window"],
         "window_days": state["window_days"],
-        "auto_limit_cents": AUTO_LIMIT_CENTS,
     }
 
     try:
