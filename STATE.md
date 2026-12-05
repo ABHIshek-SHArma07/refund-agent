@@ -15,9 +15,10 @@ _Update this before ending a session. It is the cold-start memory._
   - Approval gate: > $50 parks as `pending_approval`; > $500 escalates; `pending` / `approve` / `reject` commands. Approving an escalation turns it into a refund.
   - `events`: lifecycle rows written on start, resume, park, approve/reject, finish, and sweeper takeover.
   - `attempts` on `idempotency` increments when a claim is refused, so a retried action is visible.
+  - LLM: `llm.py` + `LLM_MODE=fake|live`; validated JSON, hard money tiers in code, escalate on any failure.
   - Tests: `tests/test_crash_matrix.py` — 31 passing (14 crash points, rerun, approval, escalation).
 - **Next:**
-  1. Real LLM in `steps.decide_refund` (Ollama locally, or Groq), same output shape, validate `decision`.
+  1. Try `LLM_MODE=live` with a real key and a real endpoint; confirm the model's answer matches the fake on the fixture cases.
   2. Optional: `pay` command or a Tkinter demo window for the provider.
   3. Phase 2 (self-healing) only after the core stays green.
 - **Blocked:** none

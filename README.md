@@ -7,7 +7,7 @@ The interesting part is not the model. It is the runtime around it: checkpoints,
 > **The guarantee:** every eligible case ends with exactly one refund. Never two. Never zero by accident.
 > Unknown states are flagged for a human, never silently ignored.
 
-**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 16-test crash matrix all passing. The model is still a deterministic fake; the payment provider is a fake with its own schema.
+**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 31-test crash matrix all passing. Step 3 can call a real model through any OpenAI-compatible endpoint, and defaults to a deterministic fake when no key is set.
 
 ---
 
@@ -18,6 +18,8 @@ Exactly one step calls a model: `decide_refund`. Given an order and the policy t
 ```json
 { "decision": "refund", "reason": "damaged on arrival", "confidence": 0.92 }
 ```
+
+`LLM_MODE=fake` (the default) answers with deterministic rules. `LLM_MODE=live` calls the model; any transport error, invalid JSON, or unknown decision becomes `escalate` — a human, never a guess.
 
 Everything else is ordinary deterministic code:
 

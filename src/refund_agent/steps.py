@@ -16,10 +16,13 @@ Two rules make crash recovery possible later:
 from __future__ import annotations
 
 import hashlib
+import json
 from datetime import date
 from typing import Any, Callable
 
+from . import llm
 from .fake_payment import charge
+
 
 State = dict[str, Any]
 StepFn = Callable[[State], State]
@@ -131,15 +134,83 @@ def check_policy(state: State) -> State:
     return {
         "window_days": POLICY_WINDOW_DAYS,
         "within_window": within_window,
+        "days_since_purchase": days_since_purchase,
         "reason": reason,
     }
 
 
+ALLOWED_DECISIONS = {"refund", "deny", "escalate"}
+
+SYSTEM_PROMPT = """You are a refund reviewer for an online store.
+Decide from the facts given. Reply with JSON only, in this shape:
+{"decision": "refund" | "deny" | "escalate", "reason": "<one sentence>", "confidence": <0.0-1.0>}
+
+Rules:
+- damaged item, inside the window -> refund
+- outside the window, or not damaged -> deny
+- above the automation limit -> escalate
+Never invent facts. If unsure, escalate."""
+
+
 def decide_refund(state: State) -> State:
-    """The one step that will call a model. For now, a fake that imitates it.
+    """The one step that calls a model.
 
     Return keys: decision ("refund" | "deny" | "escalate"), reason, confidence
     """
+    amount = state["amount_cents"]
+
+    # The money tier is code, not the model's opinion.
+    if amount > HUMAN_LIMIT_CENTS:
+        return {
+            "decision": "escalate",
+            "reason": f"{money(amount)} is above the {money(HUMAN_LIMIT_CENTS)} automation limit; needs a human",
+            "confidence": 1.0,
+        }
+
+    if not llm.enabled():
+        return _decide_by_rules(state)
+
+    facts = {
+        "issue": state["issue"],
+        "amount_cents": amount,
+        "days_since_purchase": state.get("days_since_purchase"),
+        "within_window": state["within_window"],
+        "window_days": state["window_days"],
+        "auto_limit_cents": AUTO_LIMIT_CENTS,
+    }
+
+    try:
+        answer = llm.ask_json(SYSTEM_PROMPT, "Case: " + json.dumps(facts))
+    except llm.LLMError as exc:
+        return {
+            "decision": "escalate",
+            "reason": f"model unavailable ({exc}); needs a human",
+            "confidence": 0.0,
+        }
+
+    decision = answer.get("decision")
+    if decision not in ALLOWED_DECISIONS:
+        return {
+            "decision": "escalate",
+            "reason": f"model returned an invalid decision: {decision!r}",
+            "confidence": 0.0,
+        }
+
+    try:
+        confidence = float(answer.get("confidence", 0.0))
+    except (TypeError, ValueError):
+        confidence = 0.0
+    confidence = min(max(confidence, 0.0), 1.0)
+
+    return {
+        "decision": decision,
+        "reason": str(answer.get("reason", ""))[:500],
+        "confidence": confidence,
+    }
+
+
+def _decide_by_rules(state: State) -> State:
+    """The fake used when no model is configured. Same output shape."""
     amount = state["amount_cents"]
 
     # Too big for automation: a human decides, regardless of the issue.
