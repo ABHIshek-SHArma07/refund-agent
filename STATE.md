@@ -17,10 +17,10 @@ _Update this before ending a session. It is the cold-start memory._
   - `attempts` on `idempotency` increments when a claim is refused, so a retried action is visible.
   - LLM: `llm.py` + `LLM_MODE=fake|live`; validated JSON, hard money tiers in code, escalate on any failure. Verified live with Groq `openai/gpt-oss-20b`: T1001 refund, T1002 refund + auto-charge, T1003 escalate (model skipped). The prompt does not receive the $50/$500 limits — the model judges policy only.
   - Tests: 52 passing — `test_crash_matrix.py` (31) and `test_llm_validation.py` (21, offline).
+  - Demo window: `tools/demo_gui.py` (Tkinter) — runs, pending approvals, events, provider refunds; approve/reject call the same store functions as the CLI.
 - **Next:**
-  1. Tkinter demo window for runs, approvals, and provider refunds (next).
-  2. Phase 2 (self-healing) only after the core stays green.
-  3. Optional: `pay` command.
+  1. Phase 2 (self-healing) only after the core stays green.
+  2. Optional: `pay` command.
 - **Blocked:** none
 - **Tooling notes:**
   - Run with `uv run --no-sync ...`; plain `uv run` can hit `Access is denied` on `.venv` under OneDrive.
@@ -30,6 +30,7 @@ _Update this before ending a session. It is the cold-start memory._
   - Apply SQL: `psql -U postgres -d refund_agent -v ON_ERROR_STOP=1 -f db/schema.sql` and `-f db/providers.sql`.
   - `db/schema.sql` drops and recreates the agent's tables; `db/providers.sql` is separate and survives that.
   - Postgres password is still the installer default; change before real data.
+  - `llm.py` pins `LLM_*` from `.env` at import (`_pin_model_config`), so host-exported `LLM_BASE_URL`/`LLM_MODEL` can't redirect the agent and cause a 401. `CRASH_AT` and `DATABASE_URL` keep normal env precedence.
 - **Frozen decisions:**
   - Phase 2 (self-healing, retrieval) deferred until the durable core stays green.
   - Money in integer cents; ≤ $50.00 auto-executes; $50.01–$500 parks; > $500 escalates.

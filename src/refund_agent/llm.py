@@ -15,10 +15,31 @@ import json
 import os
 
 import httpx
+from dotenv import dotenv_values, find_dotenv
 
 DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_MODEL = "openai/gpt-oss-20b"
 TIMEOUT_SECONDS = 20
+
+
+def _pin_model_config() -> None:
+    """Let .env define the model, even if the host exported LLM_* itself.
+
+    dotenv.load_dotenv() does not override variables that already exist in the
+    environment. An editor or agent host can export LLM_BASE_URL/LLM_MODEL for
+    its own use; without this, the agent would send the .env key to that
+    endpoint and fail with 401. Only LLM_* is pinned, so CRASH_AT and
+    DATABASE_URL keep their normal environment precedence.
+    """
+    path = find_dotenv()
+    if not path:
+        return
+    for key, value in dotenv_values(path).items():
+        if key.startswith("LLM_") and value is not None:
+            os.environ[key] = value
+
+
+_pin_model_config()
 
 
 class LLMError(RuntimeError):

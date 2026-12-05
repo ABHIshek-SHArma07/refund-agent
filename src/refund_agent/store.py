@@ -361,3 +361,49 @@ def pending_approvals() -> list[dict]:
             }
             for row in cur.fetchall()
         ]
+
+
+def list_runs(limit: int = 100) -> list[dict]:
+    """The newest runs, for the demo window."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT id, case_id, status, updated_at
+            FROM runs
+            ORDER BY id DESC
+            LIMIT %s
+            """,
+            (limit,),
+        )
+        return [
+            {
+                "id": row[0],
+                "case_id": row[1],
+                "status": row[2],
+                "updated_at": row[3],
+            }
+            for row in cur.fetchall()
+        ]
+
+
+def list_events(run_id: int, limit: int = 30) -> list[dict]:
+    """The newest lifecycle events for one run, newest first."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT type, payload, created_at
+            FROM events
+            WHERE run_id = %s
+            ORDER BY id DESC
+            LIMIT %s
+            """,
+            (run_id, limit),
+        )
+        return [
+            {
+                "type": row[0],
+                "payload": row[1],
+                "created_at": row[2],
+            }
+            for row in cur.fetchall()
+        ]

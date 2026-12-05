@@ -202,6 +202,12 @@ uv run refund-agent run T1001 O5001     # $89: parks for approval
 uv run refund-agent pending
 uv run refund-agent approve 1
 uv run refund-agent sweep
+
+# optional: a small window over the same database
+uv run python tools/demo_gui.py
+
+# wipe the demo data (no psql path needed)
+uv run python tools/reset_db.py
 ```
 
 `db/schema.sql` is a **dev rebuild script**: it drops and recreates every table. Never run it against data you care about. Real changes will go in numbered migration files.
@@ -216,10 +222,10 @@ uv run refund-agent sweep
 | 2 | Runner + fake steps + fake LLM, one run visible as rows | ✅ |
 | 3 | Checkpoints + resume from the last completed step | ✅ |
 | 4 | Idempotency claims + provider-side counting | ✅ |
-| 5 | LLM decision, validation, eval set | ⬜ (deterministic fake for now) |
+| 5 | LLM decision, validation, eval set | ✅ (live-verified; 21 offline validation tests) |
 | 6 | Approval gate + `approve` command | ✅ |
 | 7 | Leases + sweeper | ✅ |
-| 8 | Crash matrix + chaos runs | ✅ (16 tests) |
+| 8 | Crash matrix + chaos runs | ✅ (52 tests) |
 
 Self-healing (detectors, repair ledger, failure clustering, retrieval over versioned policies) is deliberately **deferred** until the durable core passes its five checks. No vector database, no FAISS, no multi-agent anything until then.
 
@@ -243,7 +249,9 @@ Web UI, dashboards, Docker, Redis, ORM, LangChain, vector search (phase 1), fine
 db/schema.sql            six tables (dev rebuild script)
 db/providers.sql         the fake payment provider's own books
 docs/tables.pdf          one-page reference
-src/refund_agent/        cli, runner, steps, store, sweeper, fake_payment
-tests/                   reference model + crash matrix
+src/refund_agent/        cli, runner, steps, store, sweeper, fake_payment, llm
+tools/demo_gui.py        Tkinter window: runs, approvals, provider refunds
+tools/reset_db.py        clear demo data without psql
+tests/                   52 tests: reference model, crash matrix, LLM validation
 STATE.md                 cold-start notes: what's done, what's next
 ```
