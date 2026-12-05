@@ -7,7 +7,7 @@ The interesting part is not the model. It is the runtime around it: checkpoints,
 > **The guarantee:** every eligible case ends with exactly one refund. Never two. Never zero by accident.
 > Unknown states are flagged for a human, never silently ignored.
 
-**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 66-test suite all passing (31 crash/recovery, 21 model-answer validation, 14 demo-case checks). Step 3 calls a real model through any OpenAI-compatible endpoint (verified live with Groq `openai/gpt-oss-20b`), and falls back to a deterministic fake when no key is set.
+**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 68-test suite all passing (31 crash/recovery, 21 model-answer validation, 14 demo-case checks, 2 console checks). Step 3 calls a real model through any OpenAI-compatible endpoint (verified live with Groq `openai/gpt-oss-20b`), and falls back to a deterministic fake when no key is set. Two thin demo front ends sit on top of the same `store`/`runner` functions: a Tkinter window and a local browser page.
 
 ---
 
@@ -51,7 +51,7 @@ Money is stored in **integer cents** (`amount_cents`), never floats — `$50.00`
 ## Architecture
 
 ```
-CLI (run / sweep / pending / approve / reject)
+CLI, demo window, demo page   (thin: parse input, call the runner/store)
   └── Runner
         ├── 7 step functions
         ├── Store            Postgres: step + checkpoint in one transaction
@@ -206,6 +206,9 @@ uv run refund-agent sweep
 # optional: browse and run the cases from a window
 uv run python tools/demo_gui.py
 
+# or in a browser (standard library only, no Flask)
+uv run python tools/web_ui.py            # opens http://127.0.0.1:8000
+
 # wipe the demo data (no psql path needed)
 uv run python tools/reset_db.py
 ```
@@ -240,7 +243,9 @@ uv run python tools/demo_all.py           # add to the existing board
 
 The window has two tabs. **Cases** lists all 12 with the policy's expected outcome and their last run status: select one and press *Run selected*, or *Run all 12*. **Runs** shows events and provider refunds, with Approve/Reject. Work happens on a background thread, so the window stays responsive.
 
-Re-running a case that is already `done` or `failed` is a no-op; use *Reset board* to start over.
+The browser page shows the same three tables — cases, runs, provider refunds — with a *Run* button per case, *Run all*, *Approve*/*Reject* on parked runs, *Sweep*, and *Reset board*. It is a single HTML file served by `http.server`; there is no framework and no build step. It binds to `127.0.0.1` only, so it is a local demo, not a deployed service. Flags: `--port 8000`, `--no-browser`, `--selftest`.
+
+Re-running a case that is already `done` or `failed` is a no-op; use *Reset board* to start over. Both front ends call the same functions as the CLI, so nothing in them can bypass the gate.
 
 `db/schema.sql` is a **dev rebuild script**: it drops and recreates every table. Never run it against data you care about. Real changes will go in numbered migration files.
 
@@ -257,13 +262,13 @@ Re-running a case that is already `done` or `failed` is a no-op; use *Reset boar
 | 5 | LLM decision, validation, eval set | ✅ (live-verified; 21 offline validation tests) |
 | 6 | Approval gate + `approve` command | ✅ |
 | 7 | Leases + sweeper | ✅ |
-| 8 | Crash matrix + chaos runs | ✅ (66 tests) |
+| 8 | Crash matrix + chaos runs | ✅ (68 tests) |
 
 Self-healing (detectors, repair ledger, failure clustering, retrieval over versioned policies) is deliberately **deferred** until the durable core passes its five checks. No vector database, no FAISS, no multi-agent anything until then.
 
 ## Non-goals
 
-Web UI, dashboards, Docker, Redis, ORM, LangChain, vector search (phase 1), fine-tuning, real payment provider (a fake provider is used; Stripe test mode is optional at the end).
+Web UI as a product, dashboards, Docker, Redis, ORM, LangChain, vector search (phase 1), fine-tuning, real payment provider (a fake provider is used; Stripe test mode is optional at the end). The window and the browser page are local demos only: no accounts, no hosting, bound to `127.0.0.1`.
 
 ## Design decisions worth defending
 
@@ -281,10 +286,11 @@ Web UI, dashboards, Docker, Redis, ORM, LangChain, vector search (phase 1), fine
 db/schema.sql            six tables (dev rebuild script)
 db/providers.sql         the fake payment provider's own books
 docs/tables.pdf          one-page reference
-src/refund_agent/        cli, runner, steps, store, sweeper, fake_payment, llm
-tools/demo_gui.py        Tkinter window: runs, approvals, provider refunds
+src/refund_agent/        cli, runner, steps, store, sweeper, fake_payment, llm, console
+tools/demo_gui.py        Tkinter window: cases, runs, approvals, provider refunds
+tools/web_ui.py          local browser UI (stdlib http.server); page in web_ui.html
 tools/demo_all.py        run every built-in case, then print a summary
 tools/reset_db.py        clear demo data without psql
-tests/                   66 tests: reference model, crash matrix, LLM validation, demo cases
+tests/                   68 tests: reference model, crash matrix, LLM validation, demo cases, console
 STATE.md                 cold-start notes: what's done, what's next
 ```
