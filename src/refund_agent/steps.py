@@ -241,6 +241,19 @@ def list_cases() -> list[dict]:
     return cases
 
 
+def expected_outcome(case: dict) -> str:
+    """The policy's expectation for a listed case, for the demo UIs."""
+    if case["amount_cents"] > HUMAN_LIMIT_CENTS:
+        return "escalate -> parks"
+    if case["issue"] != "damaged":
+        return "deny (not covered)"
+    if case["days_since_purchase"] > POLICY_WINDOW_DAYS:
+        return "deny (outside window)"
+    if case["amount_cents"] > AUTO_LIMIT_CENTS:
+        return "refund -> parks"
+    return "refund -> auto"
+
+
 # --- The steps ------------------------------------------------------------
 
 

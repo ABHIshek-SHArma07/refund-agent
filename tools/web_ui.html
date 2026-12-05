@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>refund-agent</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: #0f1115; color: #e6e8ee; }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 16px 22px; border-bottom: 1px solid #262b36; position: sticky; top: 0; background: #0f1115; z-index: 2; }
+  h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  .muted { color: #8b93a7; }
+  .actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  button { background: #1c2230; color: #e6e8ee; border: 1px solid #2c3444; border-radius: 8px; padding: 7px 12px; cursor: pointer; font: inherit; }
+  button:hover { background: #232b3c; }
+  button.primary { background: #2b5cff; border-color: #2b5cff; }
+  button.primary:hover { background: #3a68ff; }
+  button.danger { background: #3a1d22; border-color: #5a2a31; color: #ffb4bd; }
+  button.small { padding: 3px 9px; font-size: 12px; }
+  main { padding: 18px 22px 60px; display: grid; gap: 22px; max-width: 1200px; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: #9aa3b8; margin: 0 0 8px; }
+  table { width: 100%; border-collapse: collapse; background: #141922; border: 1px solid #242b38; border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #202634; white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #8b93a7; background: #171d27; }
+  tr:last-child td { border-bottom: 0; }
+  tr.pending_approval td { background: #2a2410; }
+  tr.done td { background: #10241a; }
+  tr.failed td { background: #2a1418; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid #2c3444; }
+  .pill.pending_approval { color: #ffd66b; border-color: #6b5a20; }
+  .pill.done { color: #7ee2a8; border-color: #245c3c; }
+  .pill.failed { color: #ff9aa6; border-color: #6b2a33; }
+  .pill.not-run, .pill.running { color: #9aa3b8; }
+  .job { margin: 10px 22px 0; padding: 8px 12px; border-radius: 8px; background: #1a2233; border: 1px solid #2a3550; color: #b9c6ff; display: none; }
+  .job.show { display: block; }
+  .job.error { background: #3a1d22; border-color: #5a2a31; color: #ffb4bd; }
+  .row-actions { display: flex; gap: 6px; }
+  .amount { font-variant-numeric: tabular-nums; }
+  .empty { color: #8b93a7; padding: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>refund-agent</h1>
+  <span id="summary" class="muted"></span>
+  <div class="actions">
+    <button onclick="load()">Refresh</button>
+    <button onclick="act('/api/sweep')">Sweep</button>
+    <button class="danger" onclick="resetBoard()">Reset board</button>
+    <button class="primary" onclick="runAll()">Run all</button>
+  </div>
+</header>
+<div id="job" class="job"></div>
+<main>
+  <section>
+    <h2>Cases</h2>
+    <table>
+      <thead><tr><th>Ticket</th><th>Order</th><th>Amount</th><th>Issue</th><th>Days</th><th>Expected</th><th>Status</th><th></th></tr></thead>
+      <tbody id="cases"></tbody>
+    </table>
+  </section>
+  <section>
+    <h2>Runs</h2>
+    <table>
+      <thead><tr><th>ID</th><th>Case</th><th>Status</th><th>Updated</th><th></th></tr></thead>
+      <tbody id="runs"></tbody>
+    </table>
+  </section>
+  <section>
+    <h2>Provider refunds (fake)</h2>
+    <table>
+      <thead><tr><th>Key</th><th>Amount</th><th>Status</th><th>Created</th></tr></thead>
+      <tbody id="refunds"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function load() {
+  try {
+    const res = await fetch('/api/state');
+    const s = await res.json();
+    document.getElementById('summary').textContent =
+      `${s.runs.length} runs · ${s.pending.length} pending · ${s.refunds.length} refunds`;
+
+    document.getElementById('cases').innerHTML = s.cases.map((c) => `
+      <tr class="${esc(c.status)}">
+        <td>${esc(c.ticket_id)}</td>
+        <td>${esc(c.order_id)}</td>
+        <td class="amount">${esc(c.amount)}</td>
+        <td>${esc(c.issue)}</td>
+        <td>${esc(c.days)}</td>
+        <td>${esc(c.expected)}</td>
+        <td><span class="pill ${esc(c.status)}">${esc(c.status)}</span></td>
+        <td><button class="small" onclick="runCase('${esc(c.ticket_id)}','${esc(c.order_id)}')">Run</button></td>
+      </tr>`).join('') || '<tr><td colspan="8" class="empty">no cases</td></tr>';
+
+    document.getElementById('runs').innerHTML = s.runs.map((r) => {
+      const actions = r.status === 'pending_approval'
+        ? `<div class="row-actions">
+             <button class="small primary" onclick="decide(${r.id},'approve')">Approve</button>
+             <button class="small danger" onclick="decide(${r.id},'reject')">Reject</button>
+           </div>`
+        : '';
+      return `<tr class="${esc(r.status)}">
+        <td>${r.id}</td>
+        <td>${esc(r.case_id)}</td>
+        <td><span class="pill ${esc(r.status)}">${esc(r.status)}</span></td>
+        <td>${esc(r.updated)}</td>
+        <td>${actions}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="5" class="empty">no runs yet</td></tr>';
+
+    document.getElementById('refunds').innerHTML = s.refunds.map((r) => `
+      <tr>
+        <td>${esc(r.key)}</td>
+        <td class="amount">${esc(r.amount)}</td>
+        <td>${esc(r.status)}</td>
+        <td>${esc(r.created)}</td>
+      </tr>`).join('') || '<tr><td colspan="4" class="empty">no refunds yet</td></tr>';
+
+    renderJob(s);
+  } catch (err) {
+    document.getElementById('summary').textContent = 'error: ' + err;
+  }
+}
+
+let lastError = '';
+
+function renderJob(s) {
+  const job = document.getElementById('job');
+  if (s.job.running) {
+    job.className = 'job show';
+    job.textContent = `${s.job.message} (${s.job.done}/${s.job.total})`;
+  } else if (lastError) {
+    job.className = 'job show error';
+    job.textContent = 'error: ' + lastError;
+  } else {
+    job.className = 'job';
+  }
+}
+
+async function act(url, body) {
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    lastError = res.ok ? '' : (data.error || String(res.status));
+  } catch (err) {
+    lastError = String(err);
+  }
+  load();
+}
+
+function runCase(ticket, order) { act('/api/run', { ticket_id: ticket, order_id: order }); }
+function decide(runId, what) { act('/api/' + what, { run_id: runId }); }
+function runAll() { if (confirm('Run all cases?')) act('/api/run_all'); }
+function resetBoard() { if (confirm('Delete every run, approval, event, and provider refund?')) act('/api/reset'); }
+
+setInterval(load, 3000);
+load();
+</script>
+</body>
+</html>

@@ -15,11 +15,13 @@ from __future__ import annotations
 import sys
 
 from refund_agent import fake_payment, store
+from refund_agent.console import safe_streams
 from refund_agent.runner import run_local
 from refund_agent.steps import list_cases, money
 
 
 def main() -> None:
+    safe_streams()
     cases = list_cases()
 
     if "--dry-run" in sys.argv:

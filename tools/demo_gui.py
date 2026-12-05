@@ -26,31 +26,13 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from refund_agent import fake_payment, store
+from refund_agent.console import safe_streams
 from refund_agent.runner import parse_case_id, run_local
-from refund_agent.steps import (
-    AUTO_LIMIT_CENTS,
-    HUMAN_LIMIT_CENTS,
-    POLICY_WINDOW_DAYS,
-    list_cases,
-    money,
-)
+from refund_agent.steps import expected_outcome, list_cases, money
 from refund_agent.sweeper import sweep
 
 REFRESH_MS = 4000
 PENDING = "pending_approval"
-
-
-def expected_outcome(case: dict) -> str:
-    """The policy's expectation, derived from the same facts and limits."""
-    if case["amount_cents"] > HUMAN_LIMIT_CENTS:
-        return "escalate -> parks"
-    if case["issue"] != "damaged":
-        return "deny (not covered)"
-    if case["days_since_purchase"] > POLICY_WINDOW_DAYS:
-        return "deny (outside window)"
-    if case["amount_cents"] > AUTO_LIMIT_CENTS:
-        return "refund -> parks"
-    return "refund -> auto"
 
 
 class App:
@@ -488,6 +470,7 @@ def _time(value) -> str:
 
 
 def main() -> None:
+    safe_streams()
     root = tk.Tk()
     App(root)
     if "--smoke" in sys.argv:

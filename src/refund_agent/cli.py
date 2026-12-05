@@ -12,8 +12,8 @@ Kept thin on purpose: parse arguments, call the runner, return an exit code.
 from __future__ import annotations
 
 import argparse
-import sys
 
+from .console import safe_streams
 from .runner import parse_case_id, run_local
 from .steps import list_cases, money
 from .store import decide_approval, get_run, pending_approvals
@@ -39,11 +39,8 @@ def _decide(run_id: int, decision: str) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    # Model text can contain characters the Windows console cannot encode
-    # (e.g. a non-breaking hyphen). Replace them instead of crashing mid-run.
-    for stream in (sys.stdout, sys.stderr):
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
+    # Model text can contain characters the Windows console cannot encode.
+    safe_streams()
 
     parser = argparse.ArgumentParser(prog="refund-agent", description="Durable AI refund agent")
     sub = parser.add_subparsers(dest="command", required=True)
