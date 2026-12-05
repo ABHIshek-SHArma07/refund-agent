@@ -15,7 +15,7 @@ import argparse
 import sys
 
 from .runner import parse_case_id, run_local
-from .steps import money
+from .steps import list_cases, money
 from .store import decide_approval, get_run, pending_approvals
 from .sweeper import sweep
 
@@ -54,6 +54,7 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("sweep", help="resume runs whose lease expired")
     sub.add_parser("pending", help="list runs waiting for approval")
+    sub.add_parser("cases", help="list the built-in demo cases")
 
     approve_parser = sub.add_parser("approve", help="approve a run waiting for a human")
     approve_parser.add_argument("run_id", type=int)
@@ -69,6 +70,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "sweep":
         sweep()
+        return 0
+
+    if args.command == "cases":
+        for case in list_cases():
+            print(
+                f"{case['ticket_id']}  {case['order_id']}  "
+                f"{money(case['amount_cents']):>8}  {case['issue']}"
+            )
         return 0
 
     if args.command == "pending":

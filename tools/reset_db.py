@@ -11,22 +11,10 @@ from __future__ import annotations
 
 from refund_agent import store
 
-TABLES = [
-    "provider.refunds",
-    "approvals",
-    "events",
-    "idempotency",
-    "checkpoints",
-    "steps",
-    "runs",
-]
-
 
 def main() -> None:
-    with store.connect() as conn, conn.cursor() as cur:
-        for table in TABLES:
-            cur.execute(f"DELETE FROM {table}")
-    print("cleared:", ", ".join(TABLES))
+    store.reset_demo()
+    print("cleared:", ", ".join(store.DEMO_TABLES))
 
 
 if __name__ == "__main__":

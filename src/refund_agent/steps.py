@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import date
+from datetime import date, timedelta
 from typing import Any, Callable
 
 from . import llm
@@ -31,21 +31,89 @@ StepFn = Callable[[State], State]
 # Stand-ins for the ticket inbox and the order service. Later these move into a
 # separate "provider" schema so the agent cannot grade its own homework.
 
+def _days_ago(days: int) -> str:
+    """A purchase date relative to today, so the demo window never goes stale."""
+    return (date.today() - timedelta(days=days)).isoformat()
+
+
 TICKETS: dict[str, dict[str, Any]] = {
     "T1001": {
         "subject": "Broken headphones",
         "body": "The left side stopped working as soon as I opened the box.",
         "order_id": "O5001",
+        "issue": "damaged",
     },
     "T1002": {
-        "subject": "Where is my parcel?",
-        "body": "Ordered ten days ago, tracking has not moved.",
+        "subject": "Cracked screen",
+        "body": "The screen arrived cracked and the box was dented.",
         "order_id": "O5002",
+        "issue": "damaged",
     },
     "T1003": {
         "subject": "Laptop arrived cracked",
         "body": "The screen is cracked and the case is dented.",
         "order_id": "O5003",
+        "issue": "damaged",
+    },
+    # Not covered: the parcel is late, nothing is damaged.
+    "T1004": {
+        "subject": "Where is my parcel?",
+        "body": "Tracking has not moved in ten days.",
+        "order_id": "O5004",
+        "issue": "shipping",
+    },
+    # Damaged, but bought too long ago to be covered.
+    "T1005": {
+        "subject": "Mug handle broke",
+        "body": "The handle snapped after a week.",
+        "order_id": "O5005",
+        "issue": "damaged",
+    },
+    # Clean mid-size case: refund, then the $50 gate asks a human.
+    "T1006": {
+        "subject": "Lamp arrived shattered",
+        "body": "The glass base was in pieces when I opened it.",
+        "order_id": "O5006",
+        "issue": "damaged",
+    },
+    # Boundary cases: exactly at, and one cent over, each money tier.
+    "T1007": {
+        "subject": "Phone case cracked",
+        "body": "The corner is cracked and the phone no longer fits.",
+        "order_id": "O5007",
+        "issue": "damaged",
+    },
+    "T1008": {
+        "subject": "Charger melted",
+        "body": "The plug melted on first use.",
+        "order_id": "O5008",
+        "issue": "damaged",
+    },
+    "T1009": {
+        "subject": "Monitor has dead pixels",
+        "body": "A band of pixels is black.",
+        "order_id": "O5009",
+        "issue": "damaged",
+    },
+    "T1010": {
+        "subject": "TV arrived broken",
+        "body": "The panel is shattered.",
+        "order_id": "O5010",
+        "issue": "damaged",
+    },
+    # Not covered: a preference, not a defect.
+    "T1011": {
+        "subject": "Changed my mind",
+        "body": "I no longer want this item.",
+        "order_id": "O5011",
+        "issue": "changed_mind",
+    },
+    # Damaged, but one day past the 30-day window.
+    "T1012": {
+        "subject": "Speaker stopped working",
+        "body": "It went silent after a month.",
+        "order_id": "O5012",
+        "issue": "damaged",
     },
 }
 
@@ -53,23 +121,86 @@ ORDERS: dict[str, dict[str, Any]] = {
     "O5001": {
         "order_id": "O5001",
         "amount_cents": 8900,
-        "purchase_date": "2026-11-14",
+        "purchase_date": _days_ago(21),
         "status": "delivered",
         "email": "sam@example.com",
     },
     "O5002": {
         "order_id": "O5002",
         "amount_cents": 2500,
-        "purchase_date": "2026-11-14",
-        "status": "in_transit",
+        "purchase_date": _days_ago(21),
+        "status": "delivered",
         "email": "alex@example.com",
     },
     "O5003": {
         "order_id": "O5003",
         "amount_cents": 60000,
-        "purchase_date": "2026-12-01",
+        "purchase_date": _days_ago(4),
         "status": "delivered",
         "email": "ravi@example.com",
+    },
+    "O5004": {
+        "order_id": "O5004",
+        "amount_cents": 4000,
+        "purchase_date": _days_ago(10),
+        "status": "in_transit",
+        "email": "nina@example.com",
+    },
+    "O5005": {
+        "order_id": "O5005",
+        "amount_cents": 3000,
+        "purchase_date": _days_ago(45),
+        "status": "delivered",
+        "email": "omar@example.com",
+    },
+    "O5006": {
+        "order_id": "O5006",
+        "amount_cents": 12000,
+        "purchase_date": _days_ago(5),
+        "status": "delivered",
+        "email": "priya@example.com",
+    },
+    "O5007": {
+        "order_id": "O5007",
+        "amount_cents": 5000,
+        "purchase_date": _days_ago(3),
+        "status": "delivered",
+        "email": "lena@example.com",
+    },
+    "O5008": {
+        "order_id": "O5008",
+        "amount_cents": 5001,
+        "purchase_date": _days_ago(3),
+        "status": "delivered",
+        "email": "marco@example.com",
+    },
+    "O5009": {
+        "order_id": "O5009",
+        "amount_cents": 50000,
+        "purchase_date": _days_ago(3),
+        "status": "delivered",
+        "email": "sara@example.com",
+    },
+    "O5010": {
+        "order_id": "O5010",
+        "amount_cents": 50001,
+        "purchase_date": _days_ago(3),
+        "status": "delivered",
+        "email": "tom@example.com",
+    },
+    "O5011": {
+        "order_id": "O5011",
+        "amount_cents": 7500,
+        "purchase_date": _days_ago(5),
+        "status": "delivered",
+        "email": "uma@example.com",
+    },
+    "O5012": {
+        "order_id": "O5012",
+        "amount_cents": 6000,
+        "purchase_date": _days_ago(31),
+        "status": "delivered",
+        "email": "victor@example.com",
     },
 }
 
@@ -86,6 +217,19 @@ def money(cents: int) -> str:
     return f"${cents // 100}.{cents % 100:02d}"
 
 
+def list_cases() -> list[dict]:
+    """The built-in demo cases, for `refund-agent cases`."""
+    return [
+        {
+            "ticket_id": ticket_id,
+            "order_id": ticket["order_id"],
+            "issue": ticket["issue"],
+            "amount_cents": ORDERS[ticket["order_id"]]["amount_cents"],
+        }
+        for ticket_id, ticket in TICKETS.items()
+    ]
+
+
 # --- The steps ------------------------------------------------------------
 
 
@@ -97,7 +241,7 @@ def read_ticket(state: State) -> State:
     ticket = TICKETS[state["ticket_id"]]
     return {
         "order_id": ticket["order_id"],
-        "issue": "damaged",
+        "issue": ticket["issue"],
         "confidence": 0.9,
     }
 

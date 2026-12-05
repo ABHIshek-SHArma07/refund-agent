@@ -26,6 +26,24 @@ def connect() -> psycopg.Connection:
     return psycopg.connect(url)
 
 
+DEMO_TABLES = (
+    "provider.refunds",
+    "approvals",
+    "events",
+    "idempotency",
+    "checkpoints",
+    "steps",
+    "runs",
+)
+
+
+def reset_demo() -> None:
+    """Delete every row in the demo tables. Dev/demo only; order matters."""
+    with connect() as conn, conn.cursor() as cur:
+        for table in DEMO_TABLES:
+            cur.execute(f"DELETE FROM {table}")
+
+
 def create_run(case_id: str) -> tuple[int, bool]:
     """Start a run for this case, or find the existing one.
 

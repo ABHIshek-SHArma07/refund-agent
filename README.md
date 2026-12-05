@@ -7,7 +7,7 @@ The interesting part is not the model. It is the runtime around it: checkpoints,
 > **The guarantee:** every eligible case ends with exactly one refund. Never two. Never zero by accident.
 > Unknown states are flagged for a human, never silently ignored.
 
-**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 52-test suite all passing (31 crash/recovery, 21 model-answer validation). Step 3 calls a real model through any OpenAI-compatible endpoint (verified live with Groq `openai/gpt-oss-20b`), and falls back to a deterministic fake when no key is set.
+**Status:** durable core complete — crash points, leases, sweeper, approval gate, and a 66-test suite all passing (31 crash/recovery, 21 model-answer validation, 14 demo-case checks). Step 3 calls a real model through any OpenAI-compatible endpoint (verified live with Groq `openai/gpt-oss-20b`), and falls back to a deterministic fake when no key is set.
 
 ---
 
@@ -210,6 +210,34 @@ uv run python tools/demo_gui.py
 uv run python tools/reset_db.py
 ```
 
+### Demo cases
+
+`uv run refund-agent cases` prints the same list.
+
+| Ticket | Order | Amount | Issue | Expected |
+| --- | --- | --- | --- | --- |
+| T1001 | O5001 | $89.00 | damaged, 21d | refund → parks for approval |
+| T1002 | O5002 | $25.00 | damaged, 21d | refund → auto |
+| T1003 | O5003 | $600.00 | damaged, 4d | escalate → parks |
+| T1004 | O5004 | $40.00 | shipping, 10d | deny (not covered) |
+| T1005 | O5005 | $30.00 | damaged, 45d | deny (outside window) |
+| T1006 | O5006 | $120.00 | damaged, 5d | refund → parks |
+| T1007 | O5007 | $50.00 | damaged, 3d | refund → auto (exactly the limit) |
+| T1008 | O5008 | $50.01 | damaged, 3d | refund → parks (one cent over) |
+| T1009 | O5009 | $500.00 | damaged, 3d | refund → parks (exactly the ceiling) |
+| T1010 | O5010 | $500.01 | damaged, 3d | escalate (one cent over) |
+| T1011 | O5011 | $75.00 | changed mind, 5d | deny (not covered) |
+| T1012 | O5012 | $60.00 | damaged, 31d | deny (one day outside) |
+
+Purchase dates are relative to today, so the window cases never go stale. Approvals are left pending on purpose.
+
+Run them all at once:
+
+```powershell
+uv run python tools/demo_all.py --reset   # clean board, then every case
+uv run python tools/demo_all.py           # add to the existing board
+```
+
 `db/schema.sql` is a **dev rebuild script**: it drops and recreates every table. Never run it against data you care about. Real changes will go in numbered migration files.
 
 > **Note:** the local superuser password is the installer default. Change it before this holds anything real.
@@ -225,7 +253,7 @@ uv run python tools/reset_db.py
 | 5 | LLM decision, validation, eval set | ✅ (live-verified; 21 offline validation tests) |
 | 6 | Approval gate + `approve` command | ✅ |
 | 7 | Leases + sweeper | ✅ |
-| 8 | Crash matrix + chaos runs | ✅ (52 tests) |
+| 8 | Crash matrix + chaos runs | ✅ (66 tests) |
 
 Self-healing (detectors, repair ledger, failure clustering, retrieval over versioned policies) is deliberately **deferred** until the durable core passes its five checks. No vector database, no FAISS, no multi-agent anything until then.
 
@@ -251,7 +279,8 @@ db/providers.sql         the fake payment provider's own books
 docs/tables.pdf          one-page reference
 src/refund_agent/        cli, runner, steps, store, sweeper, fake_payment, llm
 tools/demo_gui.py        Tkinter window: runs, approvals, provider refunds
+tools/demo_all.py        run every built-in case, then print a summary
 tools/reset_db.py        clear demo data without psql
-tests/                   52 tests: reference model, crash matrix, LLM validation
+tests/                   66 tests: reference model, crash matrix, LLM validation, demo cases
 STATE.md                 cold-start notes: what's done, what's next
 ```

@@ -16,7 +16,8 @@ _Update this before ending a session. It is the cold-start memory._
   - `events`: lifecycle rows written on start, resume, park, approve/reject, finish, and sweeper takeover.
   - `attempts` on `idempotency` increments when a claim is refused, so a retried action is visible.
   - LLM: `llm.py` + `LLM_MODE=fake|live`; validated JSON, hard money tiers in code, escalate on any failure. Verified live with Groq `openai/gpt-oss-20b`: T1001 refund, T1002 refund + auto-charge, T1003 escalate (model skipped). The prompt does not receive the $50/$500 limits — the model judges policy only.
-  - Tests: 52 passing — `test_crash_matrix.py` (31) and `test_llm_validation.py` (21, offline).
+  - Tests: 66 passing — `test_crash_matrix.py` (31), `test_llm_validation.py` (21, offline), `test_cases.py` (14, offline).
+  - Demo cases: 12 fixtures (T1001–T1012) covering auto, approval, escalation, both deny reasons, and the exact $50.00/$50.01/$500.00/$500.01 boundaries. `refund-agent cases` lists them; `tools/demo_all.py` runs them all.
   - Demo window: `tools/demo_gui.py` (Tkinter) — runs, pending approvals, events, provider refunds; approve/reject call the same store functions as the CLI.
 - **Next:**
   1. Phase 2 (self-healing) only after the core stays green.
